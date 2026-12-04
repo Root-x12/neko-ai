@@ -1,0 +1,81 @@
+name: Desktop installers preview
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop-installers-preview.yml"
+      - "packaging/desktop/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the web UI
+        working-directory: crates/web
+        run: |
+          cargo install trunk --locked
+          trunk build --release
+          rm -f dist/.trunk-lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-desktop-web
+          path: crates/web/dist
+          if-no-files-found: error
+  package:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, flags: "--win --x64", binary: neko-ai.exe, artifact: NekoAI-Windows-x64, extension: exe }
+          - { runner: macos-latest, target: aarch64-apple-darwin, flags: "--mac --arm64", binary: neko-ai, artifact: NekoAI-macOS-Apple-Silicon, extension: dmg }
+          - { runner: macos-latest, target: x86_64-apple-darwin, flags: "--mac --x64", binary: neko-ai, artifact: NekoAI-macOS-Intel, extension: dmg }
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, flags: "--linux --x64", binary: neko-ai, artifact: NekoAI-Linux-deb-x64, extension: deb }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: packaging/desktop/package-lock.json
+      - name: Build and stage native server
+        shell: bash
+        run: |
+          cargo build --locked --release -p neko-server --target "${{ matrix.target }}"
+          mkdir -p packaging/desktop/runtime
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" packaging/desktop/runtime/
+          chmod +x "packaging/desktop/runtime/${{ matrix.binary }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neko-desktop-web
+          path: packaging/desktop/runtime/web
+      - name: Package desktop installer
+        working-directory: packaging/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          npm run check
+          npm run package -- ${{ matrix.flags }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: packaging/desktop/dist/*.${{ matrix.extension }}
+          if-no-files-found: error

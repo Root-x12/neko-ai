@@ -1,7 +1,18 @@
 use leptos::{prelude::*, task::spawn_local};
 use neko_shared::*;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
 
 use crate::{api, components::mascot::Mascot, components::ThemeToggles};
+
+async fn desktop_setup_code() -> Option<String> {
+    let window = web_sys::window()?;
+    let desktop = js_sys::Reflect::get(&window, &JsValue::from_str("nekoDesktop")).ok()?;
+    let request =
+        js_sys::Reflect::get(&desktop, &JsValue::from_str("setupCode")).ok()?.dyn_into::<js_sys::Function>().ok()?;
+    let promise = request.call0(&desktop).ok()?.dyn_into::<js_sys::Promise>().ok()?;
+    JsFuture::from(promise).await.ok()?.as_string().filter(|code| !code.is_empty())
+}
 
 #[component]
 pub fn Login(on_login: Callback<User>) -> impl IntoView {
@@ -10,12 +21,19 @@ pub fn Login(on_login: Callback<User>) -> impl IntoView {
     let username = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
     let setup_code = RwSignal::new(String::new());
+    let desktop_setup = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
 
     spawn_local(async move {
         match api::get::<AuthStatus>("/auth/status").await {
             Ok(s) => {
+                if s.needs_setup {
+                    if let Some(code) = desktop_setup_code().await {
+                        setup_code.set(code);
+                        desktop_setup.set(true);
+                    }
+                }
                 register.set(s.needs_setup);
                 status.set(Some(s));
             }
@@ -90,7 +108,7 @@ pub fn Login(on_login: Callback<User>) -> impl IntoView {
                         on:input=move |ev| password.set(event_target_value(&ev))
                     />
                 </label>
-                <Show when=needs_setup>
+                <Show when=move || needs_setup() && !desktop_setup.get()>
                     <label class="field">
                         <span>"Setup code"</span>
                         <input
