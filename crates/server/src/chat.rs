@@ -353,9 +353,18 @@ async fn generate(
 
     let mut turns = history_turns(&s, &history, &files, ws.injection_scan).await;
     let uid = user.id;
-    let (mem_settings, memories, active_skills) =
-        s.db.call(move |c| Ok((db::memory_settings(c, uid)?, db::list_memories(c, uid)?, db::active_skills(c, uid)?)))
-            .await?;
+    let desktop_chat_only = s.config.desktop_chat_only;
+    let mut tool_sel = tool_sel;
+    if desktop_chat_only {
+        tool_sel.mcp_servers.clear();
+    }
+    let (mem_settings, memories, active_skills) = s
+        .db
+        .call(move |c| {
+            let skills = if desktop_chat_only { Vec::new() } else { db::active_skills(c, uid)? };
+            Ok((db::memory_settings(c, uid)?, db::list_memories(c, uid)?, skills))
+        })
+        .await?;
     let (toolbox, warnings) = if tool_sel == ToolSelection::default()
         && !mem_settings.auto_save
         && active_skills.is_empty()

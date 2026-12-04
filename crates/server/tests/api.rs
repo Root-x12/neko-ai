@@ -108,6 +108,7 @@ async fn start_app_with(tweak: impl FnOnce(&mut Config)) -> (Client, String, App
         trust_proxy: false,
         audit_retention_days: Some(365),
         bundled: false,
+        desktop_chat_only: false,
     };
     let mut config = config;
     tweak(&mut config);
@@ -1032,4 +1033,18 @@ async fn skills_import_is_admin_only_and_github_only() {
     assert_eq!(admin.req(M::DELETE, "/skills/999").send().await.unwrap().status(), 404);
     let (st, _) = admin.json::<Value>(M::PATCH, "/skills/999", json!({ "enabled": true })).await;
     assert_eq!(st, 404);
+}
+
+#[tokio::test]
+async fn desktop_profile_disables_external_integrations() {
+    use reqwest::Method;
+    let (mut client, setup, _) = start_app_with(|cfg| cfg.desktop_chat_only = true).await;
+    assert_eq!(register(&mut client, "desktop-admin", Some(&setup)).await, 200);
+    let (status, items) = client.json::<Value>(Method::GET, "/mcp", json!(null)).await;
+    assert_eq!(status, 200);
+    assert_eq!(items, Some(json!([])));
+    for path in ["/skills", "/skills/1/run", "/mcp", "/mcp/1/test"] {
+        let status = client.req(Method::POST, path).json(&json!({})).send().await.unwrap().status();
+        assert!(status.as_u16() == 404 || status.as_u16() == 405, "{path}: {status}");
+    }
 }

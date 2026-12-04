@@ -25,9 +25,18 @@ async fn run() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
-    let config = Config::from_env()?;
+    let mut config = Config::from_env()?;
+    let desktop = std::env::args().nth(1).as_deref() == Some("--desktop");
+    if desktop {
+        config.bind = "127.0.0.1:8080".parse()?;
+        config.bundled = false;
+        config.desktop_chat_only = true;
+        config.allow_signup = false;
+        config.trust_proxy = false;
+        config.fetch_allow_private = false;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if !args.is_empty() {
+    if !desktop && !args.is_empty() {
         return command(&config, &args).await;
     }
     std::fs::create_dir_all(&config.data_dir)
@@ -46,7 +55,30 @@ async fn run() -> anyhow::Result<()> {
 
     let listener =
         tokio::net::TcpListener::bind(config.bind).await.with_context(|| format!("binding {}", config.bind))?;
-    print_banner(&config, setup_code.as_deref());
+    let desktop_shutdown = if desktop {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        // A closed launcher or stdin EOF shuts down this user-started process.
+        std::thread::Builder::new().name("desktop-lifetime".into()).spawn(move || {
+            let mut request = String::new();
+            loop {
+                request.clear();
+                match std::io::stdin().read_line(&mut request) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) if request.trim() == "stop" => break,
+                    Ok(_) => {}
+                }
+            }
+            let _ = send.send(());
+        })?;
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "NEKO_DESKTOP_READY {}", serde_json::json!({"setup_code": setup_code.as_deref()}))?;
+        out.flush()?;
+        Some(receive)
+    } else {
+        print_banner(&config, setup_code.as_deref());
+        None
+    };
     if config.bundled {
         open_browser(&format!("http://localhost:{}", config.bind.port()));
     }
@@ -64,7 +96,16 @@ async fn run() -> anyhow::Result<()> {
     let app = neko_server::router(state);
     // Connect info lets the audit log record client addresses.
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async {
+            if let Some(launcher) = desktop_shutdown {
+                tokio::select! {
+                    _ = launcher => {},
+                    _ = shutdown_signal() => {},
+                }
+            } else {
+                shutdown_signal().await;
+            }
+        })
         .await?;
     Ok(())
 }

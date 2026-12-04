@@ -22,6 +22,8 @@ pub struct Config {
     pub audit_retention_days: Option<u32>,
     /// Running from a downloaded release (web files next to the program): open the browser.
     pub bundled: bool,
+    /// The installed desktop profile does not expose external tool integrations.
+    pub desktop_chat_only: bool,
 }
 
 /// Where the web UI and data live when not set explicitly. In a source checkout that's the
@@ -49,6 +51,7 @@ impl Config {
             data_dir: std::env::var("NEKO_DATA_DIR").map(PathBuf::from).unwrap_or(data_dir),
             web_dir: std::env::var("NEKO_WEB_DIR").map(PathBuf::from).unwrap_or(web_dir),
             bundled: bundled && !env_flag("NEKO_NO_BROWSER"),
+            desktop_chat_only: false,
             allow_signup: env_flag("NEKO_ALLOW_SIGNUP"),
             secure_cookies: env_flag("NEKO_SECURE_COOKIES"),
             fetch_allow_private: env_flag("NEKO_FETCH_ALLOW_PRIVATE"),

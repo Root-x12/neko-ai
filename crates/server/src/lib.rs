@@ -111,7 +111,7 @@ pub fn router(state: AppState) -> Router {
     let static_files = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
 
     Router::new()
-        .nest("/api", api::routes())
+        .nest("/api", api::routes(state.config.desktop_chat_only))
         .route("/canvas.html", axum::routing::get(canvas_page))
         .fallback_service(static_files)
         .layer(CompressionLayer::new())
