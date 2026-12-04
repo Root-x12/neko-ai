@@ -358,9 +358,8 @@ async fn generate(
     if desktop_chat_only {
         tool_sel.mcp_servers.clear();
     }
-    let (mem_settings, memories, active_skills) = s
-        .db
-        .call(move |c| {
+    let (mem_settings, memories, active_skills) =
+        s.db.call(move |c| {
             let skills = if desktop_chat_only { Vec::new() } else { db::active_skills(c, uid)? };
             Ok((db::memory_settings(c, uid)?, db::list_memories(c, uid)?, skills))
         })
