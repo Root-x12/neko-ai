@@ -26,7 +26,7 @@ async fn run() -> anyhow::Result<()> {
         .init();
 
     let mut config = Config::from_env()?;
-    let desktop = std::env::args().nth(1).as_deref() == Some("--desktop");
+    let desktop = cfg!(feature = "desktop-package") || std::env::args().nth(1).as_deref() == Some("--desktop");
     if desktop {
         config.bind = "127.0.0.1:8080".parse()?;
         config.bundled = false;

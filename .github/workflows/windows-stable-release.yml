@@ -1,0 +1,121 @@
+name: Windows stable release
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-stable-release.yml"
+      - "packaging/desktop/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+  push:
+    branches: [main]
+    paths:
+      - packaging/desktop/STABLE_WINDOWS_VERSION
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the web UI
+        working-directory: crates/web
+        run: |
+          cargo install trunk --locked
+          trunk build --release
+          rm -f dist/.trunk-lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-stable-windows-web
+          path: crates/web/dist
+          if-no-files-found: error
+
+  windows:
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64-pc-windows-msvc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: packaging/desktop/package-lock.json
+      - name: Build chat-only Windows server
+        shell: bash
+        run: |
+          cargo build --locked --release -p neko-server --features desktop-package --target x86_64-pc-windows-msvc
+          mkdir -p packaging/desktop/runtime
+          cp target/x86_64-pc-windows-msvc/release/neko-ai.exe packaging/desktop/runtime/
+      - uses: actions/download-artifact@v4
+        with:
+          name: neko-stable-windows-web
+          path: packaging/desktop/runtime/web
+      - name: Package installer
+        working-directory: packaging/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "v$version" = "$(tr -d '\r\n' < STABLE_WINDOWS_VERSION)"
+          npm ci
+          npm run check
+          npm run package -- --win --x64
+      - name: Test setup, shortcut, launch, shutdown, and uninstall
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem packaging/desktop/dist -File -Filter 'NekoAI-*-win-x64.exe')
+          if ($installers.Count -ne 1) { throw "Expected one Windows setup EXE; found $($installers.Count)." }
+          ./packaging/desktop/windows-installer-smoke.ps1 -Installer $installers[0].FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-stable-windows-x64
+          path: packaging/desktop/dist/NekoAI-*-win-x64.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: neko-windows-stable-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: neko-stable-windows-x64
+          path: release-assets
+      - name: Publish the tested Windows installer under Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(tr -d '\r\n' < packaging/desktop/STABLE_WINDOWS_VERSION)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="NekoAI-${tag#v}-win-x64.exe"
+          test -f "release-assets/$file"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite it."
+            exit 1
+          fi
+          (cd release-assets && sha256sum "$file" > SHA256SUMS.txt)
+          gh release create "$tag" "release-assets/$file" release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Neko AI $tag" --latest \
+            --notes-file packaging/desktop/windows-release-notes.md
