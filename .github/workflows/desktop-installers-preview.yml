@@ -57,7 +57,7 @@ jobs:
       - name: Build and stage native server
         shell: bash
         run: |
-          cargo build --locked --release -p neko-server --target "${{ matrix.target }}"
+          cargo build --locked --release -p neko-server --features desktop-package --target "${{ matrix.target }}"
           mkdir -p packaging/desktop/runtime
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" packaging/desktop/runtime/
           chmod +x "packaging/desktop/runtime/${{ matrix.binary }}"

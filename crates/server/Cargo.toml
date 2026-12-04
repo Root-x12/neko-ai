@@ -12,6 +12,9 @@ path = "src/lib.rs"
 name = "neko-ai"
 path = "src/main.rs"
 
+[features]
+desktop-package = []
+
 [dependencies]
 neko-shared = { path = "../shared" }
 serde.workspace = true
