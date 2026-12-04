@@ -22,8 +22,8 @@ use crate::{
 const MAX_LOGIN_FAILURES: u32 = 5;
 const LOGIN_LOCKOUT_SECS: i64 = 60;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
+pub fn routes(desktop_chat_only: bool) -> Router<AppState> {
+    let api = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/auth/status", get(auth_status))
         .route("/auth/register", post(register))
@@ -41,17 +41,21 @@ pub fn routes() -> Router<AppState> {
         .route("/uploads", post(uploads::upload).layer(DefaultBodyLimit::max(uploads::MAX_UPLOAD + 64 * 1024)))
         .route("/uploads/{id}", get(uploads::download).delete(uploads::remove))
         .route("/tools/search", get(get_search_settings).put(put_search_settings))
-        .route("/mcp", get(list_mcp).post(create_mcp))
-        .route("/mcp/{id}", put(update_mcp).delete(delete_mcp))
-        .route("/mcp/{id}/test", post(test_mcp))
         .route("/search", get(search))
         .route("/devices", get(devices_info))
         .route("/devices/{id}", delete(revoke_device))
         .route("/devices/revoke-others", post(revoke_other_devices))
         .merge(crate::admin::routes())
-        .merge(crate::library::routes())
-        .merge(crate::skills::routes())
-        .fallback(|| async { AppError::not_found("API route") })
+        .merge(crate::library::routes());
+    let api = if desktop_chat_only {
+        api.route("/mcp", get(|| async { Json(Vec::<McpServer>::new()) }))
+    } else {
+        api.route("/mcp", get(list_mcp).post(create_mcp))
+            .route("/mcp/{id}", put(update_mcp).delete(delete_mcp))
+            .route("/mcp/{id}/test", post(test_mcp))
+            .merge(crate::skills::routes())
+    };
+    api.fallback(|| async { AppError::not_found("API route") })
 }
 
 fn no_content() -> StatusCode {

@@ -1,0 +1,37 @@
+{
+  "name": "neko-ai-desktop",
+  "productName": "Neko AI",
+  "version": "0.1.0",
+  "description": "Desktop launcher for the local Neko AI chat application",
+  "author": "Neko AI",
+  "homepage": "https://github.com/Root-x12/neko-ai",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "check": "node --check main.cjs && node --check preload.cjs && node --test launcher.test.cjs",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.rootx12.nekoai",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "preload.cjs", "package.json"],
+    "extraResources": [{ "from": "runtime", "to": "neko-runtime" }],
+    "artifactName": "NekoAI-${version}-${os}-${arch}.${ext}",
+    "win": { "target": "nsis" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": { "target": "dmg", "category": "public.app-category.productivity" },
+    "linux": { "target": "deb", "category": "Utility", "maintainer": "Neko AI <maintainers@neko.invalid>" }
+  }
+}
