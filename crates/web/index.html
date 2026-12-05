@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-mode="neko" data-variant="tabby" data-scheme="light" data-motion="on">
+<html lang="en" data-mode="neko" data-variant="sakura-scene" data-scheme="light" data-motion="on">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -22,6 +22,8 @@
   <link data-trunk rel="copy-file" href="assets/sw.js" />
   <link data-trunk rel="copy-file" href="assets/highlight.min.js" />
   <link data-trunk rel="copy-dir" href="vendor" />
+  <link data-trunk rel="copy-dir" href="assets/reference-scenes" />
+  <link data-trunk rel="copy-file" href="assets/reference-motion.js" />
   <link data-trunk rel="rust" href="Cargo.toml" data-bin="neko-web" />
 
   <script>
@@ -29,10 +31,14 @@
     (function () {
       try {
         var p = (localStorage.getItem("neko.theme") || "").split("|");
-        if (p[5] !== "2") p[1] = ""; // old prefs: use the new Tabby default
+        if (p[5] !== "2" && p[5] !== "3") p[1] = "";
         var mode = p[0] === "cyber" ? "cyber" : "neko";
-        var variant = (mode === "cyber" ? p[2] : p[1]) || (mode === "cyber" ? "neon" : "tabby");
-        var dark = p[3] === "dark" || ((p[3] || "system") === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        var choices = mode === "cyber"
+          ? ["forest-ruins", "neon-rush", "lantern-scene"]
+          : ["torii-breeze", "golden-meadow", "blue-hour", "umbrella-evening", "sakura-scene"];
+        var saved = mode === "cyber" ? p[2] : p[1];
+        var variant = choices.includes(saved) ? saved : (mode === "cyber" ? "lantern-scene" : "sakura-scene");
+        var dark = mode === "cyber" || p[3] === "dark" || ((p[3] || "system") === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         var motion = p[4] === "0" ? "off" : p[4] === "1" ? "on" : (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
         var r = document.documentElement;
         r.setAttribute("data-mode", mode);
@@ -53,6 +59,7 @@
     }
   </script>
   <script src="/highlight.min.js" defer></script>
+  <script src="/reference-motion.js" defer></script>
 </head>
 <body></body>
 </html>

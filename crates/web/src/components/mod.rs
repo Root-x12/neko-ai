@@ -33,7 +33,7 @@ pub fn ThemeToggles() -> impl IntoView {
                 class:on=cyber
                 role="switch"
                 aria-checked=move || cyber().to_string()
-                title=move || if cyber() { "Cyber mode (coding) — switch to Neko" } else { "Neko mode (relax) — switch to Cyber" }
+                title=move || if cyber() { "Cyber mode — switch to General Chat" } else { "General Chat — switch to Cyber" }
                 on:click=move |_| theme.toggle_mode()
             >
                 <span class="mode-switch-label neko-label"><Icon svg=icons::PAW size=14 /></span>
@@ -43,7 +43,14 @@ pub fn ThemeToggles() -> impl IntoView {
             <button
                 type="button"
                 class="icon-btn"
-                title=move || if theme.is_dark() { "Switch to light" } else { "Switch to dark" }
+                title=move || if theme.fixed_dark_scene() {
+                    "Lantern Scene uses dark mode"
+                } else if theme.is_dark() {
+                    "Switch to light"
+                } else {
+                    "Switch to dark"
+                }
+                disabled=move || theme.fixed_dark_scene()
                 aria-label="Toggle light or dark"
                 on:click=move |_| theme.toggle_dark()
             >

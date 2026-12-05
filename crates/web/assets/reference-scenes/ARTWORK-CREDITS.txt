@@ -1,0 +1,10 @@
+Neko AI — theme artwork credits
+
+Mist Ruins — Background with ruins, Kutejnikov (2024).
+Source: https://opengameart.org/content/background-with-ruins
+License: CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+Modification: color grading and animated fog during display.
+
+Rainlit Terraces, Midnight Stairway, Golden Meadow, Blue Hour and Umbrella Evening:
+artwork supplied by the project owner for distribution with Neko AI.
+The supplied files themselves are unchanged.
