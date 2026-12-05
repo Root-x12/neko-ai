@@ -67,7 +67,7 @@ fn wind_kind(mode: Mode, variant: &str) -> Option<&'static str> {
     }
 }
 
-/// The two default palettes (Tabby and Neon) show the blossom valley.
+/// The Tabby and Neon palettes show the blossom valley.
 fn in_valley(variant: &str) -> bool {
     matches!(variant, "tabby" | "neon")
 }
@@ -81,6 +81,20 @@ fn wallpaper_fx() -> String {
     )
 }
 
+pub(crate) fn reference_image(variant: &str) -> Option<&'static str> {
+    match variant {
+        "sakura-scene" => Some("/reference-scenes/general-chat.png"),
+        "lantern-scene" => Some("/reference-scenes/cyber.png"),
+        "torii-breeze" => Some("/reference-scenes/torii-breeze.png"),
+        "golden-meadow" => Some("/reference-scenes/golden-meadow.png"),
+        "blue-hour" => Some("/reference-scenes/blue-hour.png"),
+        "umbrella-evening" => Some("/reference-scenes/umbrella-evening.png"),
+        "forest-ruins" => Some("/reference-scenes/forest-ruins.png"),
+        "neon-rush" => Some("/reference-scenes/neon-rush.png"),
+        _ => None,
+    }
+}
+
 #[component]
 pub fn Backdrop() -> impl IntoView {
     let theme = expect_context::<Theme>();
@@ -91,8 +105,9 @@ pub fn Backdrop() -> impl IntoView {
             .wallpapers
             .with(|w| w.iter().find(|x| x.slot == slot).map(|x| format!("/api/wallpapers/{slot}?v={}", x.updated_at)))
     };
+    let reference = move || reference_image(theme.variant());
     let scene = move || {
-        if wallpaper().is_some() {
+        if reference().is_some() || wallpaper().is_some() {
             return String::new();
         }
         match theme.mode.get() {
@@ -104,7 +119,29 @@ pub fn Backdrop() -> impl IntoView {
         <div class="backdrop" aria-hidden="true">
             <div class="scene-host" inner_html=scene></div>
             {move || {
-                wallpaper()
+                reference().map(|image| {
+                    let custom = wallpaper();
+                    let petals = custom.is_none() && theme.variant() == "sakura-scene";
+                    // Sakura wind only affects the petals, never the original artwork.
+                    let portrait = custom.is_none() && theme.variant() == "neon-rush";
+                    let motion = if petals || custom.is_some() { "" } else { theme.variant() };
+                    let url = custom.unwrap_or_else(|| image.to_owned());
+                    view! {
+                        <div class:reference-portrait-frame=portrait class:reference-wide-frame=!portrait>
+                            <img class="reference-wallpaper" src=url alt="" data-reference-motion=motion />
+                        </div>
+                        {petals.then(|| view! {
+                            <div class="reference-petals">
+                                {(0..8).map(|_| view! { <span></span> }).collect_view()}
+                            </div>
+                        })}
+                    }
+                })
+            }}
+            {move || {
+                (reference().is_none())
+                    .then(wallpaper)
+                    .flatten()
                     .map(|url| {
                         view! {
                             <div class="wallpaper" style=format!("background-image:url('{url}')")></div>
@@ -129,7 +166,7 @@ pub fn Backdrop() -> impl IntoView {
                         }
                     })
             }}
-            {move || (theme.mode.get() == Mode::Cyber).then(|| view! { <div class="scanlines"></div> })}
+            {move || (theme.mode.get() == Mode::Cyber && reference().is_none()).then(|| view! { <div class="scanlines"></div> })}
             <div class="veil"></div>
         </div>
     }

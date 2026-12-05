@@ -26,52 +26,56 @@ pub struct Variant {
 
 pub const NEKO_VARIANTS: &[Variant] = &[
     Variant {
-        id: "tabby",
-        name: "Tabby",
-        blurb: "warm amber & orange tabby",
-        swatch: ["#f8f4ec", "#ffffff", "#e08a1e", "#2f9e94"],
+        id: "torii-breeze",
+        name: "Rainlit Terraces",
+        blurb: "Wind and water across green rice terraces",
+        swatch: ["#f5eefc", "#fffaff", "#633c89", "#166585"],
     },
     Variant {
-        id: "matcha",
-        name: "Matcha",
-        blurb: "calm green tea",
-        swatch: ["#f5f8ef", "#ffffff", "#6aa84f", "#d9a45b"],
+        id: "golden-meadow",
+        name: "Golden Meadow",
+        blurb: "Sunset over a wildflower field",
+        swatch: ["#fbf3e2", "#fffaf1", "#895118", "#43674c"],
     },
     Variant {
-        id: "mochi",
-        name: "Mochi",
-        blurb: "warm cream & peach",
-        swatch: ["#fff8ef", "#ffffff", "#f29b5c", "#e7799a"],
+        id: "blue-hour",
+        name: "Blue Hour",
+        blurb: "Midnight-blue sky and silhouettes",
+        swatch: ["#eaf3fc", "#f6fbff", "#265b91", "#187178"],
     },
     Variant {
-        id: "lavender",
-        name: "Lavender",
-        blurb: "sleepy purple dusk",
-        swatch: ["#f7f4ff", "#ffffff", "#8b6cf0", "#5fb7d9"],
+        id: "umbrella-evening",
+        name: "Umbrella Evening",
+        blurb: "Red umbrella over a rainy skyline",
+        swatch: ["#edf4f1", "#f9fffa", "#30665d", "#9f4247"],
     },
     Variant {
-        id: "sakura",
-        name: "Sakura",
-        blurb: "cherry-blossom pink",
-        swatch: ["#fff6f9", "#ffffff", "#f27aa5", "#a98bf5"],
+        id: "sakura-scene",
+        name: "Sakura Scene",
+        blurb: "Original cherry blossoms and falling petals",
+        swatch: ["#fcf1f4", "#ffffff", "#a33261", "#27667e"],
     },
 ];
 
 pub const CYBER_VARIANTS: &[Variant] = &[
-    Variant { id: "neon", name: "Neon", blurb: "cyan & magenta", swatch: ["#070b14", "#0d1424", "#22e4ff", "#ff3cac"] },
     Variant {
-        id: "matrix",
-        name: "Matrix",
-        blurb: "terminal green",
-        swatch: ["#030803", "#081208", "#39ff6a", "#b4ff39"],
+        id: "forest-ruins",
+        name: "Mist Ruins",
+        blurb: "Fog moves through a hand-painted ruin",
+        swatch: ["#0b171b", "#152831", "#90e1d2", "#adcffe"],
     },
     Variant {
-        id: "synthwave",
-        name: "Synthwave",
-        blurb: "sunset purple",
-        swatch: ["#120a1f", "#1b1030", "#ff7edb", "#ffb347"],
+        id: "neon-rush",
+        name: "Midnight Stairway",
+        blurb: "Rain and light behind a still portrait",
+        swatch: ["#0c1221", "#171d31", "#7de4ff", "#ff91da"],
     },
-    Variant { id: "ice", name: "Ice", blurb: "cold steel blue", swatch: ["#060d14", "#0c1722", "#7cc4ff", "#c4a3ff"] },
+    Variant {
+        id: "lantern-scene",
+        name: "Lantern Scene",
+        blurb: "Original red lanterns in the night breeze",
+        swatch: ["#110b10", "#21151d", "#ff755f", "#ffb071"],
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -102,8 +106,8 @@ pub fn save_pref(key: &str, value: &str) {
     }
 }
 
-fn find(list: &'static [Variant], id: &str) -> &'static str {
-    list.iter().find(|v| v.id == id).unwrap_or(&list[0]).id
+fn find(list: &'static [Variant], id: &str, default: &'static str) -> &'static str {
+    list.iter().find(|v| v.id == id).map_or(default, |v| v.id)
 }
 
 impl Theme {
@@ -111,9 +115,9 @@ impl Theme {
         let saved = load_pref(STORAGE_KEY).unwrap_or_default();
         let parts: Vec<&str> = saved.split('|').collect();
         let get = |i: usize| parts.get(i).copied().unwrap_or("");
-        // Prefs saved before the Tabby default (no version field) still carry the old
-        // automatic "sakura"; start those on the new default instead.
-        let neko_saved = if parts.get(5) == Some(&"2") { get(1) } else { "" };
+        // Keep saved palette choices, including slots with user-supplied wallpapers.
+        let neko_saved = if matches!(get(5), "2" | "3") { get(1) } else { "" };
+        let cyber_saved = get(2);
         let window = web_sys::window().expect("window");
         let mq = window.match_media("(prefers-color-scheme: dark)").ok().flatten();
         let reduce_motion =
@@ -121,8 +125,8 @@ impl Theme {
 
         let theme = Theme {
             mode: RwSignal::new(if get(0) == "cyber" { Mode::Cyber } else { Mode::Neko }),
-            neko_variant: RwSignal::new(find(NEKO_VARIANTS, neko_saved)),
-            cyber_variant: RwSignal::new(find(CYBER_VARIANTS, get(2))),
+            neko_variant: RwSignal::new(find(NEKO_VARIANTS, neko_saved, "sakura-scene")),
+            cyber_variant: RwSignal::new(find(CYBER_VARIANTS, cyber_saved, "lantern-scene")),
             scheme: RwSignal::new(match get(3) {
                 "light" => Scheme::Light,
                 "dark" => Scheme::Dark,
@@ -149,7 +153,14 @@ impl Theme {
         theme
     }
 
+    pub fn fixed_dark_scene(&self) -> bool {
+        self.mode.get() == Mode::Cyber
+    }
+
     pub fn is_dark(&self) -> bool {
+        if self.fixed_dark_scene() {
+            return true;
+        }
         match self.scheme.get() {
             Scheme::Light => false,
             Scheme::Dark => true,
@@ -192,7 +203,7 @@ impl Theme {
         save_pref(
             STORAGE_KEY,
             &format!(
-                "{mode}|{}|{}|{scheme}|{}|2",
+                "{mode}|{}|{}|{scheme}|{}|3",
                 self.neko_variant.get(),
                 self.cyber_variant.get(),
                 if motion { "1" } else { "0" }
