@@ -28,7 +28,8 @@
       "allowElevation": false,
       "createStartMenuShortcut": true,
       "createDesktopShortcut": true,
-      "runAfterFinish": false,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh",
       "deleteAppDataOnUninstall": false
     },
     "mac": { "target": "dmg", "category": "public.app-category.productivity" },
