@@ -119,8 +119,8 @@ fn Appearance() -> impl IntoView {
         <h3>"Appearance"</h3>
         <p class="muted">"Choose a scene for each mode. The switch in the top bar remembers your pick for both."</p>
         <div class="mode-cards">
-            {mode_card(Mode::Neko, "General Chat", "Five cinematic scenes", icons::PAW)}
-            {mode_card(Mode::Cyber, "Cyber", "Three dark cinematic scenes", icons::BOLT)}
+            {mode_card(Mode::Neko, "General Chat", "Six cinematic scenes", icons::PAW)}
+            {mode_card(Mode::Cyber, "Cyber", "Six dark cinematic scenes", icons::BOLT)}
         </div>
         <h4>"General Chat themes"</h4>
         <div class="swatches">{palette(NEKO_VARIANTS, theme.neko_variant, Mode::Neko)}</div>
@@ -129,9 +129,7 @@ fn Appearance() -> impl IntoView {
         <details class="artwork-credit-details">
             <summary>"Artwork credits"</summary>
             <p class="muted small">
-                "Mist Ruins: "
-                <a href="https://opengameart.org/content/background-with-ruins">"Kutejnikov"</a>
-                " (CC0; the app adds animated fog and color grading). Rainlit Terraces and Midnight Stairway use your supplied images."
+                "See ARTWORK-CREDITS.txt for the images supplied for this theme set."
             </p>
         </details>
         <WallpaperPicker />
@@ -149,6 +147,9 @@ fn Appearance() -> impl IntoView {
             <input type="checkbox" prop:checked=move || theme.motion.get() on:change=move |ev| theme.motion.set(event_target_checked(&ev)) />
             "Animated background and mascot"
         </label>
+        <p class="muted small system-motion-note">
+            "Your device is set to reduce motion, so backgrounds stay still."
+        </p>
     }
 }
 

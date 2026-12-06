@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-mode="neko" data-variant="sakura-scene" data-scheme="light" data-motion="on">
+<html lang="en" data-mode="neko" data-variant="forest-waterfall" data-scheme="light" data-motion="on">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -34,10 +34,10 @@
         if (p[5] !== "2" && p[5] !== "3") p[1] = "";
         var mode = p[0] === "cyber" ? "cyber" : "neko";
         var choices = mode === "cyber"
-          ? ["forest-ruins", "neon-rush", "lantern-scene"]
-          : ["torii-breeze", "golden-meadow", "blue-hour", "umbrella-evening", "sakura-scene"];
+          ? ["zhuang-fangyi", "castorice", "robin", "winter-warrior", "tomb-raider", "ember-battlefield"]
+          : ["forest-waterfall", "dandelion", "snowy-mountains", "misty-forest", "comet-night", "autumn-overlook"];
         var saved = mode === "cyber" ? p[2] : p[1];
-        var variant = choices.includes(saved) ? saved : (mode === "cyber" ? "lantern-scene" : "sakura-scene");
+        var variant = choices.includes(saved) ? saved : (mode === "cyber" ? "zhuang-fangyi" : "forest-waterfall");
         var dark = mode === "cyber" || p[3] === "dark" || ((p[3] || "system") === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         var motion = p[4] === "0" ? "off" : p[4] === "1" ? "on" : (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
         var r = document.documentElement;
