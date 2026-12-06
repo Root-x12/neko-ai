@@ -1,16 +1,39 @@
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$BaselineInstaller)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $destination = Join-Path $env:RUNNER_TEMP 'neko-stable-smoke'
 $app = $null
 $installed = $false
+$fixture = Join-Path $env:RUNNER_TEMP 'neko-upgrade-fixture.json'
+$fixtureTool = Join-Path $PSScriptRoot 'windows-upgrade-fixture.cjs'
 try {
+  if ($BaselineInstaller) {
+    $versionPattern = '^NekoAI-(\d+\.\d+\.\d+)-win-x64\.exe$'
+    $oldVersion = [regex]::Match([IO.Path]::GetFileName($BaselineInstaller), $versionPattern).Groups[1].Value
+    $newVersion = [regex]::Match([IO.Path]::GetFileName($Installer), $versionPattern).Groups[1].Value
+    if (-not $oldVersion -or -not $newVersion -or [version]$oldVersion -ge [version]$newVersion) {
+      throw 'Expected an upgrade to a newer Windows installer version.'
+    }
+    $previous = Start-Process -FilePath $BaselineInstaller -ArgumentList @('/S', "/D=$destination") -PassThru -Wait
+    if ($previous.ExitCode -ne 0) { throw "Baseline setup failed: $($previous.ExitCode)." }
+    $installed = $true
+    $oldExe = Join-Path $destination 'Neko AI.exe'
+    if ((Get-Item -LiteralPath $oldExe).VersionInfo.ProductVersion -notmatch ('^' + [regex]::Escape($oldVersion) + '(?:\.0)?$')) {
+      throw 'Baseline executable version did not match the release.'
+    }
+    $runtime = Join-Path $destination 'resources\neko-runtime'
+    & node $fixtureTool seed $fixture $runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed and verify the baseline fixture.' }
+  }
   # Silent install is used only on this disposable Windows CI runner.
   $setup = Start-Process -FilePath $Installer -ArgumentList @('/S', "/D=$destination") -PassThru -Wait
   if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)." }
   $installed = $true
   $exe = Join-Path $destination 'Neko AI.exe'
   if (-not (Test-Path -LiteralPath $exe)) { throw 'Installed app executable is missing.' }
+  if ($BaselineInstaller -and (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch ('^' + [regex]::Escape($newVersion) + '(?:\.0)?$')) {
+    throw 'The new installer did not replace the baseline executable.'
+  }
   $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
   $shortcut = Get-ChildItem -LiteralPath $startMenu -Recurse -Filter 'Neko AI.lnk' | Select-Object -First 1
   if (-not $shortcut) { throw 'Start menu shortcut is missing.' }
@@ -34,6 +57,11 @@ try {
   }
   if (-not $ready) { throw 'Installed Neko AI did not serve its UI on loopback.' }
 
+  if ($BaselineInstaller) {
+    & node $fixtureTool verify $fixture
+    if ($LASTEXITCODE -ne 0) { throw 'Settings or chat history did not survive the upgrade.' }
+  }
+
   $closed = $false
   for ($i = 0; $i -lt 20; $i++) {
     $app.Refresh()
@@ -46,6 +74,7 @@ try {
   $listener = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue
   if ($listener) { throw 'Neko server still listened after the desktop app closed.' }
 } finally {
+  Remove-Item -LiteralPath $fixture -Force -ErrorAction SilentlyContinue
   if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force }
   if ($installed) {
     $uninstaller = Get-ChildItem -LiteralPath $destination -Filter 'Uninstall*.exe' | Select-Object -First 1

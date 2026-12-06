@@ -1,7 +1,7 @@
 {
   "name": "neko-ai-desktop",
   "productName": "Neko AI",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Desktop launcher for the local Neko AI chat application",
   "author": "Neko AI",
   "homepage": "https://github.com/Root-x12/neko-ai",
