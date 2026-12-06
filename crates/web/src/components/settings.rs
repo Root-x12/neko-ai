@@ -86,11 +86,16 @@ fn Appearance() -> impl IntoView {
                         class="swatch"
                         class:active=move || sig.get() == id
                         title=v.blurb
+                        data-artwork=id
+                        aria-pressed=move || (theme.mode.get() == m && sig.get() == id).to_string()
                         on:click=move |_| {
                             sig.set(id);
                             theme.mode.set(m);
                         }
                     >
+                        {super::scene::reference_image(id).map(|src| view! {
+                            <img class="theme-thumbnail" src=src alt="" loading="lazy" />
+                        })}
                         <span class="swatch-colors" style=format!("background:{bg}")>
                             <i style=format!("background:{surface}")></i>
                             <i style=format!("background:{a1}")></i>
@@ -104,22 +109,34 @@ fn Appearance() -> impl IntoView {
     };
     let scheme_btn = move |s: Scheme, label: &'static str| {
         view! {
-            <button class="seg" class:active=move || theme.scheme.get() == s on:click=move |_| theme.scheme.set(s)>{label}</button>
+            <button class="seg"
+                class:active=move || if theme.fixed_dark_scene() { s == Scheme::Dark } else { theme.scheme.get() == s }
+                disabled=move || theme.fixed_dark_scene()
+                on:click=move |_| theme.scheme.set(s)>{label}</button>
         }
     };
     view! {
         <h3>"Appearance"</h3>
-        <p class="muted">"Two moods, each with its own palettes. The switch in the top bar flips between them."</p>
+        <p class="muted">"Choose a scene for each mode. The switch in the top bar remembers your pick for both."</p>
         <div class="mode-cards">
-            {mode_card(Mode::Neko, "Neko", "Soft & cozy, for relaxing", icons::PAW)}
-            {mode_card(Mode::Cyber, "Cyber", "Neon & sharp, for coding", icons::BOLT)}
+            {mode_card(Mode::Neko, "General Chat", "Six cinematic scenes", icons::PAW)}
+            {mode_card(Mode::Cyber, "Cyber", "Six dark cinematic scenes", icons::BOLT)}
         </div>
-        <h4>"Neko palettes"</h4>
+        <h4>"General Chat themes"</h4>
         <div class="swatches">{palette(NEKO_VARIANTS, theme.neko_variant, Mode::Neko)}</div>
-        <h4>"Cyber palettes"</h4>
+        <h4>"Cyber themes"</h4>
         <div class="swatches">{palette(CYBER_VARIANTS, theme.cyber_variant, Mode::Cyber)}</div>
+        <details class="artwork-credit-details">
+            <summary>"Artwork credits"</summary>
+            <p class="muted small">
+                "See ARTWORK-CREDITS.txt for the images supplied for this theme set."
+            </p>
+        </details>
         <WallpaperPicker />
         <h4>"Brightness"</h4>
+        <Show when=move || theme.fixed_dark_scene()>
+            <p class="muted small">"Cyber themes use dark mode."</p>
+        </Show>
         <div class="segmented">
             {scheme_btn(Scheme::Light, "Light")}
             {scheme_btn(Scheme::Dark, "Dark")}
@@ -130,6 +147,9 @@ fn Appearance() -> impl IntoView {
             <input type="checkbox" prop:checked=move || theme.motion.get() on:change=move |ev| theme.motion.set(event_target_checked(&ev)) />
             "Animated background and mascot"
         </label>
+        <p class="muted small system-motion-note">
+            "Your device is set to reduce motion, so backgrounds stay still."
+        </p>
     }
 }
 
@@ -968,7 +988,7 @@ fn WallpaperPicker() -> impl IntoView {
         <p class="muted small">
             "Use any picture, like your favourite anime artwork, as the scene for the "
             <strong>{palette_name}</strong>
-            " palette. It slowly drifts with your mouse, and clouds and birds pass over it. The picture stays on your server."
+            " palette. It slowly drifts with your mouse, and clouds and birds pass over it. The picture stays on your server. Sakura Scene and Lantern Scene animate only selected areas of their original artwork."
         </p>
         <input
             node_ref=input
