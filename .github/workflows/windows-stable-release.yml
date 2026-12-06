@@ -79,6 +79,33 @@ jobs:
           $installers = @(Get-ChildItem packaging/desktop/dist -File -Filter 'NekoAI-*-win-x64.exe')
           if ($installers.Count -ne 1) { throw "Expected one Windows setup EXE; found $($installers.Count)." }
           ./packaging/desktop/windows-installer-smoke.ps1 -Installer $installers[0].FullName
+      - name: Test an in-place upgrade from the current stable Windows release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $candidate = (Get-Content packaging/desktop/STABLE_WINDOWS_VERSION -Raw).Trim()
+          $baselineTag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          if ($LASTEXITCODE -ne 0 -or $baselineTag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw 'Could not identify the current stable Windows baseline.'
+          }
+          if ($baselineTag -eq $candidate -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            Write-Host 'No version bump in this PR. The clean installer test still ran.'
+            exit 0
+          }
+          $asset = "NekoAI-$($baselineTag.Substring(1))-win-x64.exe"
+          $dir = Join-Path $env:RUNNER_TEMP 'neko-upgrade-baseline'
+          New-Item -Path $dir -ItemType Directory -Force | Out-Null
+          gh release download $baselineTag --repo $env:GITHUB_REPOSITORY --pattern $asset --pattern 'SHA256SUMS.txt' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the stable baseline and its checksum.' }
+          $baseline = Join-Path $dir $asset
+          $checksums = Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt')
+          $expected = @($checksums | Where-Object { $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($asset) + '$') })
+          if ($expected.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $baseline).Hash -ne $expected[0].Substring(0, 64)) {
+            throw 'The stable baseline checksum did not match.'
+          }
+          $installer = Get-ChildItem packaging/desktop/dist -File -Filter 'NekoAI-*-win-x64.exe'
+          ./packaging/desktop/windows-installer-smoke.ps1 -Installer $installer.FullName -BaselineInstaller $baseline
       - uses: actions/upload-artifact@v4
         with:
           name: neko-stable-windows-x64
