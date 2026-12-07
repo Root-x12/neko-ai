@@ -97,7 +97,7 @@ jobs:
           NEKO_STORE_IDENTITY: "Root-x12.NekoAI"
           NEKO_STORE_PUBLISHER: "CN=DC439EAE-E7E9-45DA-BC89-BF08E43EF700"
           NEKO_STORE_PUBLISHER_DISPLAY: "Root-x12"
-          NEKO_STORE_DISPLAY: "Neko AI"
+          NEKO_STORE_DISPLAY: "Neko-AI"
         run: |
           ./packaging/desktop/store/build-msix.ps1
           [xml]$m = Get-Content packaging/desktop/dist-store/verification/AppxManifest.xml -Raw
