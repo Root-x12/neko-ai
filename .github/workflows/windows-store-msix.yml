@@ -88,8 +88,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Desktop checks failed.' }
           npm run package -- --win --x64 --dir
           if ($LASTEXITCODE -ne 0) { throw 'Electron packaging failed.' }
+      # Single draft-PR build with public fields from the reserved Store product.
+      # The regular Store workflow takes its identity from dispatch inputs.
+      - name: Validate the reserved Neko AI Store package
+        if: github.event_name == 'pull_request' && github.repository == 'Root-x12/neko-ai' && github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'windows/microsoft-store-msix'
+        shell: pwsh
+        env:
+          NEKO_STORE_IDENTITY: "Root-x12.NekoAI"
+          NEKO_STORE_PUBLISHER: "CN=DC439EAE-E7E9-45DA-BC89-BF08E43EF700"
+          NEKO_STORE_PUBLISHER_DISPLAY: "Root-x12"
+          NEKO_STORE_DISPLAY: "Neko AI"
+        run: |
+          ./packaging/desktop/store/build-msix.ps1
+          [xml]$m = Get-Content packaging/desktop/dist-store/verification/AppxManifest.xml -Raw
+          $visual = $m.SelectSingleNode("//*[local-name()='VisualElements']")
+          if ($m.Package.Properties.PublisherDisplayName -cne $env:NEKO_STORE_PUBLISHER_DISPLAY -or
+              $m.Package.Properties.DisplayName -cne $env:NEKO_STORE_DISPLAY -or
+              $visual.GetAttribute('DisplayName') -cne $env:NEKO_STORE_DISPLAY) {
+            throw 'The unpacked MSIX did not preserve the reserved display or publisher name.'
+          }
+          Write-Host 'PASS: reserved package and display names verified.'
       - name: Build and validate a preview MSIX
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !(github.repository == 'Root-x12/neko-ai' && github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'windows/microsoft-store-msix')
         shell: pwsh
         run: ./packaging/desktop/store/build-msix.ps1 -Preview
       - name: Build and validate a Partner Center upload MSIX
