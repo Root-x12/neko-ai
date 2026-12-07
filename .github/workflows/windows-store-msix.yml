@@ -1,0 +1,113 @@
+name: Microsoft Store MSIX preview
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-store-msix.yml"
+      - "packaging/desktop/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: "Product identity: Package/Identity/Name"
+        type: string
+        required: true
+      publisher:
+        description: "Product identity: Package/Identity/Publisher"
+        type: string
+        required: true
+      publisher_display_name:
+        description: "Product identity: Package/Properties/PublisherDisplayName"
+        type: string
+        required: true
+      display_name:
+        description: "Reserved app name in Partner Center"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the web UI
+        working-directory: crates/web
+        run: |
+          cargo install trunk --locked
+          trunk build --release
+          rm -f dist/.trunk-lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-store-windows-web
+          path: crates/web/dist
+          if-no-files-found: error
+
+  windows:
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64-pc-windows-msvc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: packaging/desktop/package-lock.json
+      - name: Build chat-only Windows server
+        shell: bash
+        run: |
+          cargo build --locked --release -p neko-server --features desktop-package --target x86_64-pc-windows-msvc
+          mkdir -p packaging/desktop/runtime
+          cp target/x86_64-pc-windows-msvc/release/neko-ai.exe packaging/desktop/runtime/
+      - uses: actions/download-artifact@v4
+        with:
+          name: neko-store-windows-web
+          path: packaging/desktop/runtime/web
+      - name: Build the unpacked Windows desktop app
+        working-directory: packaging/desktop
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+          npm run check
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop checks failed.' }
+          npm run package -- --win --x64 --dir
+          if ($LASTEXITCODE -ne 0) { throw 'Electron packaging failed.' }
+      - name: Build and validate a preview MSIX
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: ./packaging/desktop/store/build-msix.ps1 -Preview
+      - name: Build and validate a Partner Center upload MSIX
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          NEKO_STORE_IDENTITY: ${{ inputs.identity_name }}
+          NEKO_STORE_PUBLISHER: ${{ inputs.publisher }}
+          NEKO_STORE_PUBLISHER_DISPLAY: ${{ inputs.publisher_display_name }}
+          NEKO_STORE_DISPLAY: ${{ inputs.display_name }}
+        run: ./packaging/desktop/store/build-msix.ps1
+      - name: Smoke test the unpacked MSIX payload
+        shell: pwsh
+        run: ./packaging/desktop/store/smoke-payload.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-windows-store-msix-unsigned
+          path: |
+            packaging/desktop/dist-store/*.msix
+            packaging/desktop/dist-store/SHA256SUMS.txt
+          if-no-files-found: error
