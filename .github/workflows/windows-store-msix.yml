@@ -94,7 +94,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.repository == 'Root-x12/neko-ai' && github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'windows/microsoft-store-msix'
         shell: pwsh
         env:
-          NEKO_STORE_IDENTITY: "Root-x12.NekoAI"
+          NEKO_STORE_IDENTITY: "Root-x12.Neko-AI"
           NEKO_STORE_PUBLISHER: "CN=DC439EAE-E7E9-45DA-BC89-BF08E43EF700"
           NEKO_STORE_PUBLISHER_DISPLAY: "Root-x12"
           NEKO_STORE_DISPLAY: "Neko-AI"
