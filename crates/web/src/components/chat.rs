@@ -1,4 +1,4 @@
-use leptos::{html, prelude::*};
+use leptos::{html, prelude::*, task::spawn_local};
 use neko_shared::{Attachment, AttachmentKind, MsgRole, ToolCall};
 use wasm_bindgen::JsCast;
 
@@ -171,7 +171,7 @@ fn EmptyState() -> impl IntoView {
             </h1>
             <p class="muted">
                 {move || if ctx.providers_loaded.get() && ctx.providers.with(|p| p.is_empty()) {
-                    "Add an API key from any provider to start chatting."
+                    if cfg!(feature = "store-package") { "Connect a local Ollama model (no key needed) or an optional cloud provider." } else { "Add an API key from any provider to start chatting." }
                 } else if cyber() {
                     "Cyber mode: sharp focus for coding sessions."
                 } else {
@@ -274,6 +274,20 @@ fn MessageItem(m: MsgView) -> impl IntoView {
                     <button class="icon-btn small" title="Copy" aria-label="Copy message" on:click=copy>
                         <Icon svg=icons::COPY size=15 />
                     </button>
+                    <Show when=move || cfg!(feature = "store-package") && !is_user>
+                        <button class="btn small ghost" title="Report an inappropriate AI response" on:click=move |_| {
+                            if util::confirm("Open the developer’s public GitHub report form? Nothing from this chat will be sent automatically. Do not include private prompts, personal data, attachments or credentials in your report.") {
+                                spawn_local(async move {
+                                    if util::open_ai_report().await {
+                                        ctx.notify("Report form opened. Nothing was submitted automatically.", false);
+                                    } else {
+                                        util::copy_text(util::AI_REPORT_URL);
+                                        ctx.notify(format!("Open this public report link in your browser: {}", util::AI_REPORT_URL), false);
+                                    }
+                                });
+                            }
+                        }>"Report AI response"</button>
+                    </Show>
                     <Show when=move || is_user>
                         <button
                             class="icon-btn small"
@@ -778,7 +792,7 @@ fn Composer() -> impl IntoView {
                     >
                         <Icon svg=icons::CLIP size=16 />
                     </button>
-                    <ToolsMenu />
+                    {(!cfg!(feature = "store-package")).then(|| view! { <ToolsMenu /> })}
                     <ModelPicker />
                     <Show
                         when=move || ctx.streaming.get()

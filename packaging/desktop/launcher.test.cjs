@@ -45,11 +45,13 @@ test('desktop shell opens the local UI and supplies the setup code only to its o
   child.signalCode = null;
   child.kill = () => { throw new Error('Expected graceful shutdown'); };
   const errors = [];
+  const external = [];
   vm.runInNewContext(code, {
     require(name) {
       if (name === 'electron') return {
         app, BrowserWindow: Window, ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
         dialog: { showErrorBox: (...args) => errors.push(args) },
+        shell: { openExternal: async (...args) => external.push(args) },
       };
       if (name === 'node:child_process') return {
         spawn(binary, args, opts) { assert.match(binary, /neko-ai\.exe$/); assert.equal(args[0], '--desktop'); options = opts; return child; },
@@ -71,8 +73,17 @@ test('desktop shell opens the local UI and supplies the setup code only to its o
   assert.equal(ipc({ sender: win.webContents, senderFrame: frame }), 'FIRST-ONE');
   assert.equal(ipc({ sender: win.webContents, senderFrame: { url: frame.url } }), null);
   assert.equal(ipc({ sender: {}, senderFrame: frame }), null);
+  const report = handlers.get('neko:report-response');
+  assert.equal(await report({ sender: win.webContents, senderFrame: frame }, 'private message'), true);
+  assert.equal(external.length, 1);
+  assert.equal(external[0].length, 1);
+  assert.equal(external[0][0], 'https://github.com/Root-x12/neko-ai/issues/new?title=AI%20response%20report');
+  assert.equal(await report({ sender: {}, senderFrame: frame }), false);
+  assert.equal(await report({ sender: win.webContents, senderFrame: { url: frame.url } }), false);
   frame.url = 'https://external.invalid';
   assert.equal(ipc({ sender: win.webContents, senderFrame: frame }), null);
+  assert.equal(await report({ sender: win.webContents, senderFrame: frame }), false);
+  assert.equal(external.length, 1);
   assert.equal(win.popup().action, 'deny');
   app.emit('before-quit', { preventDefault() {} });
   assert.equal(child.stdin.read().toString(), 'stop\n');

@@ -283,7 +283,15 @@ impl Ctx {
         if self.provider_id.get_untracked() != Some(pid) || !self.model.get_untracked().trim().is_empty() {
             return;
         }
-        if let Some(first) = self.models.with_untracked(|m| m.get(&pid).and_then(|l| l.first().cloned())) {
+        if let Some(first) = self.models.with_untracked(|m| {
+            m.get(&pid).and_then(|l| {
+                if cfg!(feature = "store-package") {
+                    l.iter().find(|name| name.as_str() == "qwen2.5:0.5b").or_else(|| l.first()).cloned()
+                } else {
+                    l.first().cloned()
+                }
+            })
+        }) {
             self.select_model(first);
         }
     }

@@ -42,7 +42,7 @@ jobs:
         working-directory: crates/web
         run: |
           cargo install trunk --locked
-          trunk build --release
+          trunk build --release --features store-package
           rm -f dist/.trunk-lock
       - uses: actions/upload-artifact@v4
         with:
@@ -50,8 +50,27 @@ jobs:
           path: crates/web/dist
           if-no-files-found: error
 
+  store-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify Store safety gates and regression tests
+        run: |
+          cargo test --locked -p neko-server --features store-package --lib --test store_safety
+          cargo build --locked -p neko-server --features store-package
+      - name: Test keyless local AI and moderation
+        run: |
+          docker run --rm -d --name neko-ollama -p 127.0.0.1:11434:11434 -e OLLAMA_NO_CLOUD=1 ollama/ollama:0.40.26
+          trap 'docker stop neko-ollama || true' EXIT
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          docker exec neko-ollama ollama pull qwen2.5:0.5b
+          docker exec neko-ollama ollama pull llama-guard3:1b
+          python3 packaging/desktop/store/test-local-provider.py
   windows:
-    needs: web
+    needs: [web, store-safety]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +88,7 @@ jobs:
       - name: Build chat-only Windows server
         shell: bash
         run: |
-          cargo build --locked --release -p neko-server --features desktop-package --target x86_64-pc-windows-msvc
+          cargo build --locked --release -p neko-server --features store-package --target x86_64-pc-windows-msvc
           mkdir -p packaging/desktop/runtime
           cp target/x86_64-pc-windows-msvc/release/neko-ai.exe packaging/desktop/runtime/
       - uses: actions/download-artifact@v4
@@ -124,6 +143,19 @@ jobs:
       - name: Smoke test the unpacked MSIX payload
         shell: pwsh
         run: ./packaging/desktop/store/smoke-payload.ps1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test actual Store UI and capture listing
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
+          python packaging/desktop/store/capture-listing.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neko-store-listing-screenshots
+          path: store-listing-screenshots/*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: neko-windows-store-msix-unsigned

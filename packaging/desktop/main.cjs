@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
@@ -33,6 +33,18 @@ ipcMain.handle('neko:setup-code', (event) => {
       !event.senderFrame || event.senderFrame !== window.webContents.mainFrame ||
       !isLocal(event.senderFrame.url)) return null;
   return setupCode;
+});
+
+// Only an explicit local renderer action may open the fixed developer report form.
+// No prompts, response content, keys or attachments are included in the URL.
+ipcMain.handle('neko:report-response', async (event) => {
+  if (!window || window.isDestroyed() || event.sender !== window.webContents ||
+      !event.senderFrame || event.senderFrame !== window.webContents.mainFrame ||
+      !isLocal(event.senderFrame.url)) return false;
+  try {
+    await shell.openExternal('https://github.com/Root-x12/neko-ai/issues/new?title=AI%20response%20report');
+    return true;
+  } catch { return false; }
 });
 
 function isLocal(location) {

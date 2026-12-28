@@ -13,6 +13,8 @@ pub mod guard;
 pub mod library;
 pub mod llm;
 pub mod skills;
+#[cfg(feature = "store-package")]
+pub mod store_safety;
 pub mod tools;
 pub mod uploads;
 
@@ -110,10 +112,14 @@ pub fn router(state: AppState) -> Router {
     let web_dir = state.config.web_dir.clone();
     let static_files = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
 
-    Router::new()
-        .nest("/api", api::routes(state.config.desktop_chat_only))
-        .route("/canvas.html", axum::routing::get(canvas_page))
-        .fallback_service(static_files)
+    let app =
+        Router::new().nest("/api", api::routes(state.config.desktop_chat_only || cfg!(feature = "store-package")));
+    let app = if cfg!(feature = "store-package") {
+        app.route("/canvas.html", axum::routing::get(|| async { axum::http::StatusCode::NOT_FOUND }))
+    } else {
+        app.route("/canvas.html", axum::routing::get(canvas_page))
+    };
+    app.fallback_service(static_files)
         .layer(CompressionLayer::new())
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
