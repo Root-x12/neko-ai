@@ -24,7 +24,8 @@
   <link data-trunk rel="copy-dir" href="vendor" />
   <link data-trunk rel="copy-dir" href="assets/reference-scenes" />
   <link data-trunk rel="copy-file" href="assets/reference-motion.js" />
-  <link data-trunk rel="rust" href="Cargo.toml" data-bin="neko-web" />
+  <!-- Rust release compilation remains optimized; avoid a known Binaryen validator mismatch with current Rust WASM. -->
+  <link data-trunk rel="rust" href="Cargo.toml" data-bin="neko-web" data-wasm-opt="0" />
 
   <script>
     // Apply the saved theme before first paint (format: mode|neko|cyber|scheme|motion; see theme.rs).
