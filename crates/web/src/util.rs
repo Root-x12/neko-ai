@@ -3,6 +3,19 @@
 use js_sys::{Function, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
 
+pub const AI_REPORT_URL: &str = "https://github.com/Root-x12/neko-ai/issues/new?title=AI%20response%20report";
+pub async fn open_ai_report() -> bool {
+    let Some(promise) = (|| {
+        let desktop = Reflect::get(&window(), &JsValue::from_str("nekoDesktop")).ok()?;
+        let function =
+            Reflect::get(&desktop, &JsValue::from_str("reportResponse")).ok()?.dyn_into::<Function>().ok()?;
+        function.call0(&desktop).ok()?.dyn_into::<js_sys::Promise>().ok()
+    })() else {
+        return false;
+    };
+    wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
 pub fn window() -> web_sys::Window {
     web_sys::window().expect("window")
 }

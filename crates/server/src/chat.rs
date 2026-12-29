@@ -292,6 +292,14 @@ async fn generate(
         return Err(AppError::bad_request("Pick a model first"));
     }
     validate_params(&params)?;
+    #[cfg(feature = "store-package")]
+    if model == crate::store_safety::GUARD_MODEL || model == "llama-guard3" {
+        return Err(AppError::bad_request("Choose a chat model, not the separate safety model."));
+    }
+    #[cfg(feature = "store-package")]
+    if new_message.as_ref().is_some_and(|m| m.content.len() > crate::store_safety::MAX_PROMPT_BYTES) {
+        return Err(AppError::bad_request(crate::store_safety::PROMPT_LIMIT));
+    }
     let uid = user.id;
     let ep = endpoint_for(&s, uid, provider_id).await?;
 
@@ -340,6 +348,20 @@ async fn generate(
             db::set_conversation_model(&tx, uid, conv_id, provider_id, &model_c)?;
             db::set_conversation_params(&tx, uid, conv_id, &params_c)?;
             let history = db::get_conversation(&tx, uid, conv_id)?.map(|c| c.messages).unwrap_or_default();
+            #[cfg(feature = "store-package")]
+            let history = {
+                let mut history = history;
+                let current_id = history.iter().rev().find(|m| m.role == MsgRole::User).map(|m| m.id);
+                if let Some(id) = current_id {
+                    // Regeneration must earn approval again, even for a previously approved prompt.
+                    db::revoke_store_context(&tx, id)?;
+                }
+                let approved = db::approved_store_context(&tx, conv_id)?;
+                // Local history stays intact. Only verified old exchanges and the current
+                // prompt (which must pass the guard before any provider call) may be sent.
+                history.retain(|m| Some(m.id) == current_id || approved.contains(&m.id));
+                history
+            };
             let files = db::conversation_attachments(&tx, conv_id)?;
             let assistant =
                 db::insert_message(&tx, conv_id, MsgRole::Assistant, "", Some(provider_id), Some(&model_c))?;
@@ -353,9 +375,11 @@ async fn generate(
 
     let mut turns = history_turns(&s, &history, &files, ws.injection_scan).await;
     let uid = user.id;
-    let desktop_chat_only = s.config.desktop_chat_only;
+    let desktop_chat_only = s.config.desktop_chat_only || cfg!(feature = "store-package");
     let mut tool_sel = tool_sel;
-    if desktop_chat_only {
+    if cfg!(feature = "store-package") {
+        tool_sel = ToolSelection::default();
+    } else if desktop_chat_only {
         tool_sel.mcp_servers.clear();
     }
     let (mem_settings, memories, active_skills) =
@@ -364,9 +388,8 @@ async fn generate(
             Ok((db::memory_settings(c, uid)?, db::list_memories(c, uid)?, skills))
         })
         .await?;
-    let (toolbox, warnings) = if tool_sel == ToolSelection::default()
-        && !mem_settings.auto_save
-        && active_skills.is_empty()
+    let (toolbox, warnings) = if cfg!(feature = "store-package")
+        || (tool_sel == ToolSelection::default() && !mem_settings.auto_save && active_skills.is_empty())
     {
         (Toolbox::empty(), Vec::new())
     } else {
@@ -388,12 +411,24 @@ async fn generate(
         }
     }
 
+    #[cfg(feature = "store-package")]
+    let (last_prompt_id, last_prompt) =
+        history.iter().rev().find(|m| m.role == MsgRole::User).map(|m| (m.id, m.content.clone())).unwrap_or_default();
+    #[cfg(feature = "store-package")]
+    prepend(&mut params.system_prompt, crate::store_safety::SYSTEM_NOTICE.to_string());
+
     let (tx, rx) = tokio::sync::mpsc::channel::<StreamEvent>(128);
     let _ = tx.try_send(StreamEvent::Start { user_message, assistant_message_id: assistant_id, model: model.clone() });
 
     tokio::spawn(async move {
         let mut text = String::new();
+        #[cfg(not(feature = "store-package"))]
         let mut error: Option<String> = None;
+        #[cfg(feature = "store-package")]
+        let mut error = tokio::select! {
+            result = crate::store_safety::review_prompt(&last_prompt) => result.err().map(str::to_string),
+            _ = tx.closed() => Some(STOPPED.into()),
+        };
         let mut log: Vec<ToolCall> = Vec::new();
 
         for (label, problem) in warnings {
@@ -412,6 +447,12 @@ async fn generate(
         }
 
         'steps: for step in 0..MAX_STEPS {
+            if error.is_some() || tx.is_closed() {
+                if error.is_none() {
+                    error = Some(STOPPED.into());
+                }
+                break;
+            }
             let tools = if step + 1 == MAX_STEPS { &[][..] } else { &toolbox.defs[..] };
             let mut stream = match llm::stream_chat(&s.http, &ep, &model, &turns, &params, tools).await {
                 Ok(st) => st,
@@ -428,9 +469,21 @@ async fn generate(
                         // Separate the text of successive steps.
                         let delta =
                             if step_text.is_empty() && !text.is_empty() { format!("\n\n{delta}") } else { delta };
+                        #[cfg(feature = "store-package")]
+                        if text.len().saturating_add(delta.len()) > crate::store_safety::MAX_REPLY_BYTES {
+                            error = Some(crate::store_safety::REPLY_LIMIT.into());
+                            break 'steps;
+                        }
                         step_text.push_str(&delta);
                         text.push_str(&delta);
-                        if tx.send(StreamEvent::Delta { text: delta }).await.is_err() {
+                        if tx.is_closed() {
+                            error = Some(STOPPED.into());
+                            break 'steps;
+                        }
+                        // In the Store build, never display unreviewed partial output.
+                        if !cfg!(feature = "store-package")
+                            && tx.send(StreamEvent::Delta { text: delta }).await.is_err()
+                        {
                             error = Some(STOPPED.into());
                             break 'steps;
                         }
@@ -443,6 +496,10 @@ async fn generate(
                 }
             }
             if calls.is_empty() {
+                break;
+            }
+            if cfg!(feature = "store-package") {
+                error = Some("The Store edition does not execute model-requested tools.".into());
                 break;
             }
             turns.push(Turn::Assistant { text: step_text, calls: calls.clone() });
@@ -499,8 +556,46 @@ async fn generate(
         if error.is_none() && text.trim().is_empty() {
             error = Some("The model returned an empty response".into());
         }
+        #[cfg(feature = "store-package")]
+        {
+            if tx.is_closed() {
+                error = Some(STOPPED.into());
+            }
+            if error.is_none() {
+                error = tokio::select! {
+                    result = crate::store_safety::review_reply(&last_prompt, &text) => result.err().map(str::to_string),
+                    _ = tx.closed() => Some(STOPPED.into()),
+                };
+            }
+            if error.is_some() {
+                text.clear();
+                log.clear();
+                // Do not display provider error bodies; they may include untrusted content.
+                if let Some(e) = error.as_mut() {
+                    if !crate::store_safety::is_public_error(e) && e != STOPPED {
+                        *e = "The model could not return a reviewed response. Try again.".into();
+                    }
+                }
+            } else if tx.send(StreamEvent::Delta { text: text.clone() }).await.is_err() {
+                text.clear();
+                error = Some(STOPPED.into());
+            }
+        }
         let err_c = error.clone();
+        #[cfg(not(feature = "store-package"))]
         let saved = s.db.call(move |c| db::finish_message(c, assistant_id, &text, err_c.as_deref(), &log)).await;
+        #[cfg(feature = "store-package")]
+        let saved =
+            s.db.call(move |c| {
+                let tx = c.transaction()?;
+                let message = db::finish_message(&tx, assistant_id, &text, err_c.as_deref(), &log)?;
+                if err_c.is_none() && message.is_some() {
+                    db::approve_store_exchange(&tx, conv_id, last_prompt_id, &last_prompt, assistant_id)?;
+                }
+                tx.commit()?;
+                Ok(message)
+            })
+            .await;
         match saved {
             Ok(Some(message)) => {
                 if let Some(e) = error.filter(|e| e != STOPPED) {

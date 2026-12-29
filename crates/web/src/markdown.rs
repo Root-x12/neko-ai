@@ -133,6 +133,9 @@ fn fence_closed(md: &str, range: std::ops::Range<usize>) -> bool {
 
 /// Every previewable code block in a message, in order (matches the `data-preview` indexes).
 pub fn artifacts(md: &str) -> Vec<Artifact> {
+    if cfg!(feature = "store-package") {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     let mut code: Option<(String, String)> = None;
     for (ev, range) in Parser::new_ext(md, Options::empty()).into_offset_iter() {
@@ -159,7 +162,7 @@ pub fn render(md: &str) -> String {
     let mut code: Option<(String, String, bool)> = None; // (lang, text, fence closed)
     let mut previews = 0usize;
     let mut block = |lang: &str, text: &str, closed: bool| {
-        let idx = artifact_kind(lang, text).filter(|_| closed).map(|_| {
+        let idx = artifact_kind(lang, text).filter(|_| closed && !cfg!(feature = "store-package")).map(|_| {
             previews += 1;
             previews - 1
         });
@@ -249,6 +252,12 @@ mod tests {
     fn finds_artifacts() {
         let md = "Here:\n```html\n<h1>Hi</h1>\n```\n```rust\nfn x(){}\n```\n```xml\n<svg></svg>\n```\n```mermaid\ngraph TD; A-->B\n```\n```tsx\nexport default function App(){return <b/>}\n```";
         let a = artifacts(md);
+        if cfg!(feature = "store-package") {
+            assert!(a.is_empty());
+            assert!(!render(md).contains("data-preview"));
+            assert!(render(md).contains("data-copy-code"));
+            return;
+        }
         let kinds: Vec<_> = a.iter().map(|x| x.kind).collect();
         assert_eq!(kinds, vec![ArtifactKind::Html, ArtifactKind::Svg, ArtifactKind::Mermaid, ArtifactKind::React]);
         assert_eq!(a[0].code, "<h1>Hi</h1>\n");

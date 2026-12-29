@@ -360,6 +360,8 @@ async fn provider_models(State(s): State<AppState>, a: AuthUser, Path(id): Path<
     let mut models = llm::list_models(&s.http, &ep).await.map_err(AppError::bad_gateway)?;
     let allow = crate::admin::workspace_of(&s, &a.user).await.model_allowlist;
     models.retain(|m| crate::guard::model_allowed(&allow, m));
+    #[cfg(feature = "store-package")]
+    models.retain(|m| m != crate::store_safety::GUARD_MODEL && m != "llama-guard3");
     Ok(Json(ModelList { models }))
 }
 

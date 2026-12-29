@@ -28,8 +28,8 @@ pub fn SettingsModal() -> impl IntoView {
                 <nav class="tabs">
                     {tab_btn(SettingsTab::Appearance, "Appearance", icons::PALETTE)}
                     {tab_btn(SettingsTab::Providers, "Providers", icons::KEY)}
-                    {tab_btn(SettingsTab::Tools, "Tools", icons::WRENCH)}
-                    <Show when=move || ctx.user.with(|u| u.role == Role::Admin)>
+                    {(!cfg!(feature = "store-package")).then(|| tab_btn(SettingsTab::Tools, "Tools", icons::WRENCH))}
+                    <Show when=move || !cfg!(feature = "store-package") && ctx.user.with(|u| u.role == Role::Admin)>
                         {tab_btn(SettingsTab::Skills, "Skills", icons::TERMINAL)}
                     </Show>
                     {tab_btn(SettingsTab::Memory, "Memory", icons::BRAIN)}
@@ -276,8 +276,20 @@ fn Providers() -> impl IntoView {
     view! {
         <h3>"AI providers"</h3>
         <p class="muted">
-            "Bring a key from any provider. Keys are encrypted on your server and never sent back to the browser."
+            {if cfg!(feature = "store-package") {
+                "For free local chat, choose Ollama (local), leave the API key blank and select a locally installed model. Cloud providers are optional."
+            } else {
+                "Bring a key from any provider. Keys are encrypted on your server and never sent back to the browser."
+            }}
         </p>
+        {cfg!(feature = "store-package").then(|| view! {
+            <div class="card inset">
+                <strong>"Store safety setup"</strong>
+                <p>"Install Ollama locally, then download llama-guard3:1b for safety checks and qwen2.5:0.5b for free chat. The safety check uses only the current prompt and proposed answer on the local machine. Model replies are withheld until reviewed; the review is not perfect. No cloud API key is required for local chat."</p>
+                <p class="muted small">"Local model service and models are not bundled with Neko-AI. Download them from the official Ollama site: https://ollama.com/download. Please verify model downloads and licensing before use."</p>
+            </div>
+        })}
+
         <div class="provider-list">
             <Show when=move || ctx.providers.with(|p| p.is_empty()) && form.with(|f| f.is_none())>
                 <p class="muted">"No providers yet."</p>
@@ -319,7 +331,7 @@ fn Providers() -> impl IntoView {
         <Show
             when=move || form.with(|f| f.is_some())
             fallback=move || view! {
-                <button class="btn primary" on:click=move |_| { form.set(Some(Form::default())); apply_preset(0); }>
+                <button class="btn primary" on:click=move |_| { form.set(Some(Form::default())); apply_preset(if cfg!(feature = "store-package") { PROVIDER_PRESETS.iter().position(|p| p.name == "Ollama (local)").unwrap_or(0) } else { 0 }); }>
                     <Icon svg=icons::PLUS />
                     "Add provider"
                 </button>
@@ -338,7 +350,7 @@ fn Providers() -> impl IntoView {
                             {PROVIDER_PRESETS
                                 .iter()
                                 .enumerate()
-                                .map(|(i, p)| view! { <option value=i.to_string()>{p.name}</option> })
+                                .map(|(i, p)| view! { <option value=i.to_string() selected=cfg!(feature = "store-package") && p.name == "Ollama (local)">{p.name}</option> })
                                 .collect_view()}
                         </select>
                     </label>

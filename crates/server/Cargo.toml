@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [features]
 desktop-package = []
+store-package = ["desktop-package"]
 
 [dependencies]
 neko-shared = { path = "../shared" }
