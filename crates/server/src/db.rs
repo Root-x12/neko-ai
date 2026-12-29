@@ -223,6 +223,12 @@ CREATE TABLE skills (
     created_at INTEGER NOT NULL
 );
 "#,
+    r#"
+-- Store-only provider context approval. Unmarked (including legacy) messages remain visible locally.
+CREATE TABLE store_context_approved (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+);
+"#,
 ];
 
 impl Db {
@@ -626,6 +632,48 @@ pub fn finish_message(
         params![id, content, error, calls],
     )?;
     c.query_row(&format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"), [id], message_from_row).optional()
+}
+
+#[cfg(feature = "store-package")]
+pub fn approved_store_context(c: &Connection, conversation_id: i64) -> DbResult<std::collections::HashSet<i64>> {
+    let mut st = c.prepare(
+        "SELECT a.message_id FROM store_context_approved a JOIN messages m ON m.id = a.message_id
+         WHERE m.conversation_id = ?1",
+    )?;
+    let rows = st.query_map([conversation_id], |r| r.get(0))?;
+    rows.collect()
+}
+
+#[cfg(feature = "store-package")]
+pub fn revoke_store_context(c: &Connection, message_id: i64) -> DbResult<()> {
+    c.execute("DELETE FROM store_context_approved WHERE message_id = ?1", [message_id])?;
+    Ok(())
+}
+
+/// Called only after the Store guard has accepted both prompt and response. The transaction
+/// requires that the original user message is still present with the same content.
+#[cfg(feature = "store-package")]
+pub fn approve_store_exchange(
+    c: &Connection,
+    conversation_id: i64,
+    prompt_id: i64,
+    prompt: &str,
+    reply_id: i64,
+) -> DbResult<()> {
+    let n = c.execute(
+        "INSERT OR IGNORE INTO store_context_approved (message_id)
+         SELECT id FROM messages WHERE id = ?1 AND conversation_id = ?2 AND role = 'user' AND content = ?3",
+        params![prompt_id, conversation_id, prompt],
+    )?;
+    if n == 1 {
+        c.execute(
+            "INSERT OR IGNORE INTO store_context_approved (message_id)
+             SELECT id FROM messages WHERE id = ?1 AND conversation_id = ?2 AND role = 'assistant'
+             AND error IS NULL AND content <> ''",
+            params![reply_id, conversation_id],
+        )?;
+    }
+    Ok(())
 }
 
 // ---------- attachments ----------

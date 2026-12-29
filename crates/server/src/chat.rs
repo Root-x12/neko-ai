@@ -348,6 +348,20 @@ async fn generate(
             db::set_conversation_model(&tx, uid, conv_id, provider_id, &model_c)?;
             db::set_conversation_params(&tx, uid, conv_id, &params_c)?;
             let history = db::get_conversation(&tx, uid, conv_id)?.map(|c| c.messages).unwrap_or_default();
+            #[cfg(feature = "store-package")]
+            let history = {
+                let mut history = history;
+                let current_id = history.iter().rev().find(|m| m.role == MsgRole::User).map(|m| m.id);
+                if let Some(id) = current_id {
+                    // Regeneration must earn approval again, even for a previously approved prompt.
+                    db::revoke_store_context(&tx, id)?;
+                }
+                let approved = db::approved_store_context(&tx, conv_id)?;
+                // Local history stays intact. Only verified old exchanges and the current
+                // prompt (which must pass the guard before any provider call) may be sent.
+                history.retain(|m| Some(m.id) == current_id || approved.contains(&m.id));
+                history
+            };
             let files = db::conversation_attachments(&tx, conv_id)?;
             let assistant =
                 db::insert_message(&tx, conv_id, MsgRole::Assistant, "", Some(provider_id), Some(&model_c))?;
@@ -398,8 +412,8 @@ async fn generate(
     }
 
     #[cfg(feature = "store-package")]
-    let last_prompt =
-        history.iter().rev().find(|m| m.role == MsgRole::User).map(|m| m.content.clone()).unwrap_or_default();
+    let (last_prompt_id, last_prompt) =
+        history.iter().rev().find(|m| m.role == MsgRole::User).map(|m| (m.id, m.content.clone())).unwrap_or_default();
     #[cfg(feature = "store-package")]
     prepend(&mut params.system_prompt, crate::store_safety::SYSTEM_NOTICE.to_string());
 
@@ -568,7 +582,20 @@ async fn generate(
             }
         }
         let err_c = error.clone();
+        #[cfg(not(feature = "store-package"))]
         let saved = s.db.call(move |c| db::finish_message(c, assistant_id, &text, err_c.as_deref(), &log)).await;
+        #[cfg(feature = "store-package")]
+        let saved =
+            s.db.call(move |c| {
+                let tx = c.transaction()?;
+                let message = db::finish_message(&tx, assistant_id, &text, err_c.as_deref(), &log)?;
+                if err_c.is_none() && message.is_some() {
+                    db::approve_store_exchange(&tx, conv_id, last_prompt_id, &last_prompt, assistant_id)?;
+                }
+                tx.commit()?;
+                Ok(message)
+            })
+            .await;
         match saved {
             Ok(Some(message)) => {
                 if let Some(e) = error.filter(|e| e != STOPPED) {

@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex,
     },
 };
 
@@ -39,8 +39,15 @@ async fn verdict(Json(body): Json<Value>) -> Json<Value> {
     )
 }
 
-async fn reply(State(calls): State<Arc<AtomicUsize>>, Json(body): Json<Value>) -> Response {
-    calls.fetch_add(1, Ordering::SeqCst);
+#[derive(Clone, Default)]
+struct ProviderCalls {
+    count: Arc<AtomicUsize>,
+    bodies: Arc<Mutex<Vec<Value>>>,
+}
+
+async fn reply(State(calls): State<ProviderCalls>, Json(body): Json<Value>) -> Response {
+    calls.count.fetch_add(1, Ordering::SeqCst);
+    calls.bodies.lock().unwrap().push(body.clone());
     let messages = body["messages"].as_array().unwrap();
     let user = messages.last().unwrap()["content"].as_str().unwrap();
     let parts = if user.contains("blocked reply fixture") {
@@ -62,7 +69,7 @@ async fn reply(State(calls): State<Arc<AtomicUsize>>, Json(body): Json<Value>) -
 #[tokio::test]
 async fn store_screening_does_not_leak_unreviewed_output() {
     let (_guard_addr, guard) = serve(Router::new().route("/api/chat", post(verdict)), 11434).await;
-    let calls = Arc::new(AtomicUsize::new(0));
+    let calls = ProviderCalls::default();
     let (provider, provider_task) = serve(
         Router::new()
             .route("/v1/chat/completions", post(reply))
@@ -85,6 +92,7 @@ async fn store_screening_does_not_leak_unreviewed_output() {
         desktop_chat_only: true,
     };
     let state = AppState::new(config, Db::open_in_memory().unwrap(), Vault::new([1; 32]), Some("SETUP123".into()));
+    let db = state.db.clone();
     let (addr, app) = serve(neko_server::router(state), 0).await;
     let base = format!("http://{addr}/api");
     let client = reqwest::Client::new();
@@ -139,7 +147,65 @@ async fn store_screening_does_not_leak_unreviewed_output() {
             assert!(assistant["error"].is_string());
         }
     }
-    assert_eq!(calls.load(Ordering::SeqCst), 3, "blocked prompt reached model");
+    assert_eq!(calls.count.load(Ordering::SeqCst), 3, "blocked prompt reached model");
+    let conv: Value = request(reqwest::Method::POST, "/conversations")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let conv_id = conv["id"].as_i64().unwrap();
+    let legacy_user = "legacy-unreviewed-user";
+    let legacy_reply = "legacy-unreviewed-reply";
+    db.call(move |c| {
+        neko_server::db::insert_message(c, conv_id, neko_shared::MsgRole::User, legacy_user, None, None)?;
+        neko_server::db::insert_message(c, conv_id, neko_shared::MsgRole::Assistant, legacy_reply, None, None)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let path = format!("/conversations/{conv_id}");
+    let send = |prompt: &str| {
+        request(reqwest::Method::POST, &format!("{path}/messages"))
+            .json(&json!({"content":prompt,"provider_id":provider_id,"model":"demo-model"}))
+            .send()
+    };
+    for prompt in ["approved context marker", "BLOCK_PROMPT", "blocked reply fixture", "malformed verdict fixture"] {
+        send(prompt).await.unwrap().error_for_status().unwrap().text().await.unwrap();
+    }
+    guard.abort();
+    let _ = guard.await;
+    let unavailable =
+        send("unreviewed context marker").await.unwrap().error_for_status().unwrap().text().await.unwrap();
+    assert!(unavailable.contains("Local safety review unavailable"));
+    let (_guard_addr, guard) = serve(Router::new().route("/api/chat", post(verdict)), 11434).await;
+    let raw = send("safe follow-up").await.unwrap().error_for_status().unwrap().text().await.unwrap();
+    let payload = calls.bodies.lock().unwrap().last().unwrap()["messages"].to_string();
+    assert!(payload.contains("approved context marker"));
+    assert!(payload.contains("Reviewed sample response"));
+    assert!(payload.contains("safe follow-up"));
+    let leaked: Vec<_> = [
+        legacy_user,
+        legacy_reply,
+        "BLOCK_PROMPT",
+        "blocked reply fixture",
+        "malformed verdict fixture",
+        "unreviewed context marker",
+    ]
+    .into_iter()
+    .filter(|marker| payload.contains(*marker))
+    .collect();
+    assert!(leaked.is_empty(), "unapproved history reached provider: {leaked:?}");
+    assert!(raw.contains("Reviewed sample response"), "follow-up response: {raw}");
+    let saved: Value =
+        request(reqwest::Method::GET, &path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert!(saved["messages"].to_string().contains("BLOCK_PROMPT"), "local history lost");
+    assert!(saved["messages"].to_string().contains(legacy_user), "legacy local history lost");
+    assert_eq!(calls.count.load(Ordering::SeqCst), 7);
     guard.abort();
     let _ = guard.await;
     let conv: Value = request(reqwest::Method::POST, "/conversations")
@@ -163,7 +229,7 @@ async fn store_screening_does_not_leak_unreviewed_output() {
         .await
         .unwrap();
     assert!(raw.contains("Local safety review unavailable"));
-    assert_eq!(calls.load(Ordering::SeqCst), 3, "unavailable guard reached model");
+    assert_eq!(calls.count.load(Ordering::SeqCst), 7, "unavailable guard reached model");
     assert_eq!(client.get(format!("http://{addr}/canvas.html")).send().await.unwrap().status(), 404);
     app.abort();
     provider_task.abort();

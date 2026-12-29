@@ -77,7 +77,7 @@ $visual.SetAttribute('DisplayName', $DisplayName)
 $manifest.Save((Join-Path $payload 'AppxManifest.xml'))
 
 $label = if ($Preview) { 'Store-preview' } else { 'Store-submission' }
-$package = Join-Path $dir "NekoAI-$($meta.version)-$label-x64.msix"
+$package = Join-Path $dir "NekoAI-$version-$label-x64.msix"
 & $makeAppx pack /d $payload /p $package /o
 if ($LASTEXITCODE -ne 0) { throw 'MakeAppx failed to package the desktop payload.' }
 & $makeAppx unpack /p $package /d $verification /o
